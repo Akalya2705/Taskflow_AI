@@ -1,144 +1,109 @@
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import asyncHandler from '../utils/asyncHandler.js';
-import CustomError from '../utils/CustomError.js';
+import { sendResponse } from '../utils/apiResponse.js';
 
-/**
- * Sign JWT token and set cookie options
- * 
- * @param {Object} user - Mongoose user document
- * @param {number} statusCode - HTTP status code
- * @param {Object} res - Express response object
- * @param {string} message - Success response message
- */
-const sendTokenResponse = (user, statusCode, res, message) => {
-  // Create token payload containing only non-sensitive id
-  const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
-    expiresIn: process.env.JWT_EXPIRE || '7d'
+// Helper to generate JWT Token
+const generateToken = (id) => {
+  return jwt.sign({ id }, process.env.JWT_SECRET, {
+    expiresIn: '30d',
   });
-
-  // Configure secure cookie parameters
-  const cookieOptions = {
-    expires: new Date(
-      Date.now() + (parseInt(process.env.JWT_COOKIE_EXPIRE, 10) || 7) * 24 * 60 * 60 * 1000
-    ),
-    httpOnly: true, // Prevent JavaScript XSS access
-    secure: process.env.NODE_ENV === 'production', // HTTPS only in production
-    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax' // Cross-site controls
-  };
-
-  // Safe user profile data (omit sensitive items)
-  const userData = {
-    id: user._id,
-    fullName: user.fullName,
-    email: user.email,
-    role: user.role,
-    avatar: user.avatar,
-    createdAt: user.createdAt
-  };
-
-  res
-    .status(statusCode)
-    .cookie('token', token, cookieOptions) // Set cookie for HTTP-only flows
-    .json({
-      success: true,
-      message,
-      data: {
-        token, // Included for frontend clients using Authorization headers
-        user: userData
-      }
-    });
 };
 
-/**
- * @desc    Register a new user
- * @route   POST /api/auth/register
- * @access  Public
- */
-export const register = asyncHandler(async (req, res, next) => {
-  const { fullName, email, password, role } = req.body;
+// @desc    Register a new user
+// @route   POST /api/auth/register
+// @access  Public
+export const registerUser = asyncHandler(async (req, res) => {
+  const { name, email, password } = req.body;
 
-  // Check if email already registered
+  // Check if user already exists
   const userExists = await User.findOne({ email });
   if (userExists) {
-    return next(new CustomError('An account with this email address already exists.', 400));
+    return sendResponse(res, 400, false, 'User already exists');
   }
 
-  // Create user (pre-save hook will automatically hash the password)
+  // Create user
   const user = await User.create({
-    fullName,
+    name,
     email,
     password,
-    role
   });
 
-  sendTokenResponse(user, 201, res, 'User registration completed successfully.');
+  if (user) {
+    const token = generateToken(user._id);
+
+    // Set secure cookie
+    res.cookie('token', token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
+    });
+
+    return sendResponse(res, 201, true, 'User registered successfully', {
+      _id: user._id,
+      name: user.name,
+      email: user.email,
+      token,
+    });
+  } else {
+    return sendResponse(res, 400, false, 'Invalid user data');
+  }
 });
 
-/**
- * @desc    Log user in
- * @route   POST /api/auth/login
- * @access  Public
- */
-export const login = asyncHandler(async (req, res, next) => {
+// @desc    Authenticate a user & get token
+// @route   POST /api/auth/login
+// @access  Public
+export const loginUser = asyncHandler(async (req, res) => {
   const { email, password } = req.body;
 
-  // Explicitly select password field since schema excludes it by default
-  const user = await User.findOne({ email }).select('+password');
-  
-  if (!user) {
-    return next(new CustomError('Invalid credentials. Please verify your email and password.', 401));
-  }
+  // Check if user exists
+  const user = await User.findOne({ email });
 
-  // Verify plain-text password matches hashed password in DB
-  const isMatch = await user.comparePassword(password);
-  if (!isMatch) {
-    return next(new CustomError('Invalid credentials. Please verify your email and password.', 401));
-  }
+  if (user && (await user.matchPassword(password))) {
+    const token = generateToken(user._id);
 
-  sendTokenResponse(user, 200, res, 'User logged in successfully.');
+    // Set secure cookie
+    res.cookie('token', token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
+    });
+
+    return sendResponse(res, 200, true, 'Login successful', {
+      _id: user._id,
+      name: user.name,
+      email: user.email,
+      token,
+    });
+  } else {
+    return sendResponse(res, 401, false, 'Invalid email or password');
+  }
 });
 
-/**
- * @desc    Get current authenticated user profile
- * @route   GET /api/auth/me
- * @access  Private (Requires protect middleware)
- */
-export const getMe = asyncHandler(async (req, res, next) => {
-  // req.user was attached to request by the protect middleware
-  const user = {
-    id: req.user._id,
-    fullName: req.user.fullName,
-    email: req.user.email,
-    role: req.user.role,
-    avatar: req.user.avatar,
-    createdAt: req.user.createdAt
-  };
-
-  res.status(200).json({
-    success: true,
-    message: 'Authenticated user profile retrieved.',
-    data: user
-  });
+// @desc    Get user profile
+// @route   GET /api/auth/profile
+// @access  Private
+export const getUserProfile = asyncHandler(async (req, res) => {
+  if (req.user) {
+    return sendResponse(res, 200, true, 'User profile retrieved successfully', {
+      _id: req.user._id,
+      name: req.user.name,
+      email: req.user.email,
+    });
+  } else {
+    return sendResponse(res, 404, false, 'User not found');
+  }
 });
 
-/**
- * @desc    Log user out / Clear cookie session token
- * @route   POST /api/auth/logout
- * @access  Private (Requires protect middleware)
- */
-export const logout = asyncHandler(async (req, res, next) => {
-  // Clear cookie token by setting its value to 'none' and expiring it immediately
-  res.cookie('token', 'none', {
-    expires: new Date(Date.now() + 1000), // Expire in 1 second
+// @desc    Logout user
+// @route   POST /api/auth/logout
+// @access  Private
+export const logoutUser = asyncHandler(async (req, res) => {
+  res.cookie('token', '', {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax'
+    expires: new Date(0),
   });
-
-  res.status(200).json({
-    success: true,
-    message: 'User logged out successfully.',
-    data: null
-  });
+  return sendResponse(res, 200, true, 'Logged out successfully');
 });

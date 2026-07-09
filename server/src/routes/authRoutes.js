@@ -1,24 +1,13 @@
 import express from 'express';
-import {
-  register,
-  login,
-  getMe,
-  logout
-} from '../controllers/authController.js';
-import {
-  registerValidator,
-  loginValidator
-} from '../validators/authValidator.js';
+import { registerUser, loginUser, getUserProfile, logoutUser } from '../controllers/authController.js';
+import { validateRegister, validateLogin } from '../middleware/validationMiddleware.js';
 import { protect } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
-// Public routes (Only need input validation)
-router.post('/register', registerValidator, register);
-router.post('/login', loginValidator, login);
-
-// Protected routes (Require active session verification)
-router.get('/me', protect, getMe);
-router.post('/logout', protect, logout);
+router.post('/register', validateRegister, registerUser);
+router.post('/login', validateLogin, loginUser);
+router.get('/profile', protect, getUserProfile);
+router.post('/logout', protect, logoutUser);
 
 export default router;
