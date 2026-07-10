@@ -56,3 +56,65 @@ export const validateProject = [
     .trim(),
   validateResults
 ];
+
+// Task creation Validation
+export const validateTask = [
+  body('title')
+    .trim()
+    .notEmpty()
+    .withMessage('Task title is required'),
+  body('status')
+    .optional()
+    .isIn(['Todo', 'In Progress', 'Done'])
+    .withMessage('Status must be: Todo, In Progress, or Done'),
+  body('priority')
+    .optional()
+    .isIn(['Low', 'Medium', 'High'])
+    .withMessage('Priority must be: Low, Medium, or High'),
+  body('dueDate')
+    .optional({ checkFalsy: true })
+    .isISO8601()
+    .withMessage('Due date must be a valid ISO date'),
+  body('projectId')
+    .notEmpty()
+    .withMessage('Project ID is required')
+    .isMongoId()
+    .withMessage('Invalid Project ID format'),
+  body('subtasks')
+    .optional()
+    .isArray()
+    .withMessage('Subtasks must be an array'),
+  validateResults
+];
+
+// Task update Validation
+export const validateTaskUpdate = [
+  body('title')
+    .optional()
+    .trim()
+    .notEmpty()
+    .withMessage('Task title cannot be empty'),
+  body('status')
+    .optional()
+    .isIn(['Todo', 'In Progress', 'Done'])
+    .withMessage('Status must be: Todo, In Progress, or Done'),
+  body('priority')
+    .optional()
+    .isIn(['Low', 'Medium', 'High'])
+    .withMessage('Priority must be: Low, Medium, or High'),
+  body('dueDate')
+    .optional({ checkFalsy: true })
+    .custom(val => {
+      if (val === null || val === '') return true;
+      if (isNaN(Date.parse(val))) {
+        throw new Error('Due date must be a valid date');
+      }
+      return true;
+    }),
+  body('subtasks')
+    .optional()
+    .isArray()
+    .withMessage('Subtasks must be an array'),
+  validateResults
+];
+

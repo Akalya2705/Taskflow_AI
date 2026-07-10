@@ -1,4 +1,5 @@
 import Project from '../models/Project.js';
+import Task from '../models/Task.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { sendResponse } from '../utils/apiResponse.js';
 
@@ -64,6 +65,9 @@ export const deleteProject = asyncHandler(async (req, res) => {
   if (project.owner.toString() !== req.user._id.toString()) {
     return sendResponse(res, 403, false, 'Not authorized to delete this project');
   }
+
+  // Delete all tasks in the project
+  await Task.deleteMany({ project: req.params.id });
 
   await Project.findByIdAndDelete(req.params.id);
 
